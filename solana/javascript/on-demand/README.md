@@ -96,59 +96,62 @@ For new Solana/SVM feed-hash integrations, read from the derived
 `PullFeed.fetchUpdateIx()` path targets classic PullFeed accounts and requires
 legacy secp256k1-compatible queue and gateway support.
 
-## SwitchboardSurge - Real-time Price Streaming
+## Surge - Real-time Price Streaming
 
-The `SwitchboardSurge` class provides real-time price streaming capabilities through WebSocket connections to Switchboard gateways.
+The `Surge` class provides real-time price streaming capabilities through WebSocket connections to Switchboard gateways.
 
 ### Quick Start
 
 ```typescript
-import { SwitchboardSurge } from '@switchboard-xyz/on-demand';
+import { Surge, Source, type SurgeUpdate } from '@switchboard-xyz/on-demand';
 
 // Initialize and subscribe to price feeds
-const surge = new SwitchboardSurge({
+const surge = new Surge({
   apiKey: 'your-api-key',
   gatewayUrl: 'http://localhost:8082', // Your gateway URL
 });
 
-// Listen for price updates
-surge.on('data', (update) => {
-  console.log('Price update:', update.processed.values);
+// Listen for signed price updates
+surge.on('signedPriceUpdate', (update: SurgeUpdate) => {
+  console.log('Price update:', update.getFormattedPrices());
 });
 
-// Subscribe to feeds (validation happens automatically)
+// Subscribe to feeds (connects and validates the feeds automatically)
 await surge.subscribe([
-  { symbol: 'BTCUSDT', source: 'BINANCE' },
-  { symbol: 'ETHUSDT', source: 'BINANCE' },
+  { symbol: 'BTCUSDT', source: Source.BINANCE },
+  { symbol: 'ETHUSDT', source: Source.BINANCE },
 ]);
 ```
 
 ### Event Handling
 
+`Surge` emits three events: `signedPriceUpdate`, `unsignedPriceUpdate` and `error`. It reconnects on its own (see Configuration below); call `surge.getConnectionState()` to check the connection.
+
 ```typescript
-surge.on('connected', () => {
-  console.log('Connected to Switchboard Surge');
+import type { SurgeUpdate, UnsignedPriceUpdate, StreamingError } from '@switchboard-xyz/on-demand';
+
+surge.on('signedPriceUpdate', (update: SurgeUpdate) => {
+  console.log('Feed values:', update.getValues()); // raw 18-decimal values
+  console.log('Feed hashes:', update.getSignedFeeds());
+  // Ed25519 verification + quote program update instructions for your Solana transaction
+  const ixs = update.toQuoteIx(queue.pubkey, payer.publicKey);
 });
 
-surge.on('data', (response) => {
-  // response.processed: Ready for Solana transactions
-  console.log('Feed values:', response.processed.values);
-  console.log('Feed hashes:', response.processed.feedHashes);
+surge.on('unsignedPriceUpdate', (update: UnsignedPriceUpdate) => {
+  console.log('Unsigned prices:', update.getFormattedPrices());
 });
 
-surge.on('error', (error) => {
+surge.on('error', (error: StreamingError) => {
   console.error('Streaming error:', error.message);
 });
 
-surge.on('disconnected', (code, reason) => {
-  console.log('Disconnected:', code, reason);
-});
+console.log('Connection state:', surge.getConnectionState());
 ```
 
 ### Configuration
 
 ```typescript
-const surge = new SwitchboardSurge({
+const surge = new Surge({
   apiKey: 'your-api-key',
   gatewayUrl: 'http://localhost:8082',  // Your gateway URL
   autoReconnect: true,                  // Auto-reconnect on disconnect
